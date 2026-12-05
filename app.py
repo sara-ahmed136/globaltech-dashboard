@@ -24,10 +24,22 @@ def query(sql, params=()):
 
 
 def year_clause():
-    """Reads ?year=2025 from the URL. Returns (sql_fragment, params). 'all' = no filter."""
+    """Builds the WHERE part from the URL filters. Returns (sql_fragment, params).
+    ?year=2025   -> only that year      (default 'all')
+    ?region=Europe -> only that region  (default 'all')
+    Filters can be combined: /api/kpis?year=2025&region=Europe
+    Values are passed as ? parameters (never pasted into the SQL) to prevent SQL injection."""
+    clauses, params = [], []
     year = request.args.get("year", "all")
     if year.isdigit():
-        return " WHERE year = ? ", (int(year),)
+        clauses.append("year = ?")
+        params.append(int(year))
+    region = request.args.get("region", "all")
+    if region != "all":
+        clauses.append("region = ?")
+        params.append(region)
+    if clauses:
+        return " WHERE " + " AND ".join(clauses) + " ", tuple(params)
     return "", ()
 
 
@@ -40,6 +52,21 @@ def index():
 def api_years():
     rows = query("SELECT DISTINCT year FROM sales ORDER BY year")
     return jsonify([r["year"] for r in rows])
+
+
+@app.route("/api/regions")
+def api_regions():
+    rows = query("SELECT DISTINCT region FROM branches ORDER BY region")
+    return jsonify([r["region"] for r in rows])
+
+
+@app.route("/api/meta")
+def api_meta():
+    """Lists of branch names and product categories (used for checkboxes and series)."""
+    branches = [r["name"] for r in query("SELECT name FROM branches ORDER BY branch_id")]
+    categories = [r["category"] for r in query(
+        "SELECT category FROM products GROUP BY category ORDER BY MIN(product_id)")]
+    return jsonify({"branches": branches, "categories": categories})
 
 
 @app.route("/api/kpis")
@@ -60,6 +87,39 @@ def api_branch_summary():
         "SUM(quantity) AS units FROM v_sales_detail" + where +
         " GROUP BY branch_id ORDER BY revenue DESC", params)
     return jsonify(rows)
+
+
+@app.route("/api/monthly_sales")
+def api_monthly_sales():
+    """Monthly value per branch, one row per month: {date, Cairo: .., Dubai: .., ...}.
+    ?metric=revenue (default) | profit | quantity"""
+    metric = request.args.get("metric", "revenue")
+    if metric not in ("revenue", "profit", "quantity"):      # whitelist: column names can't be ? params
+        metric = "revenue"
+    where, params = year_clause()
+    rows = query("SELECT year, month, branch, SUM(" + metric + ") AS value FROM v_sales_detail" +
+                 where + " GROUP BY year, month, branch_id ORDER BY year, month", params)
+    pivot = {}
+    for r in rows:
+        key = (r["year"], r["month"])
+        entry = pivot.setdefault(key, {"date": "%d-%02d-01" % key})
+        entry[r["branch"]] = round(r["value"], 2)
+    return jsonify(list(pivot.values()))
+
+
+@app.route("/api/category_by_branch")
+def api_category_by_branch():
+    """Revenue per category for each branch: {branch, Smartphones: .., Laptops: .., ...}."""
+    where, params = year_clause()
+    rows = query("SELECT branch, category, SUM(revenue) AS revenue FROM v_sales_detail" +
+                 where + " GROUP BY branch_id, category", params)
+    pivot = {}
+    for r in rows:
+        entry = pivot.setdefault(r["branch"], {"branch": r["branch"]})
+        entry[r["category"]] = round(r["revenue"], 2)
+    out = sorted(pivot.values(),
+                 key=lambda d: -sum(v for k, v in d.items() if k != "branch"))
+    return jsonify(out)
 
 
 if __name__ == "__main__":

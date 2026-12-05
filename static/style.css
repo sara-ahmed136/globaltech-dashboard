@@ -1,0 +1,31 @@
+/* style.css - layout and colours for the GlobalTech dashboard */
+:root { --bg:#EEF2F5; --panel:#FFFFFF; --ink:#1B2A35; --muted:#5E7080; --line:#D5DDE4; --accent:#0F766E; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--ink); font-family:"IBM Plex Sans", Arial, sans-serif; }
+
+header { display:flex; justify-content:space-between; align-items:center; padding:16px 28px;
+         background:var(--panel); border-bottom:1px solid var(--line); }
+header h1 { margin:0; font-size:20px; font-weight:600; }
+header label { color:var(--muted); font-size:14px; margin-right:8px; }
+select { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:4px; background:#fff; }
+
+main { padding:24px 28px; max-width:1300px; margin:0 auto; }
+.kpis { display:grid; grid-template-columns:repeat(4, 1fr); gap:16px; margin-bottom:20px; }
+.kpi { background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:14px 16px; }
+.kpi span { display:block; color:var(--muted); font-size:13px; }
+.kpi strong { font-size:26px; font-weight:600; }
+
+.panel { background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:16px; margin-bottom:20px; }
+.panel h2 { margin:0 0 8px; font-size:16px; font-weight:600; }
+.row2 { display:grid; grid-template-columns:1fr 1fr; gap:20px; }
+.row2 .panel { margin-bottom:0; }
+
+.checks { display:flex; flex-wrap:wrap; gap:6px 18px; margin:6px 0 10px; font-size:14px; }
+.checks label { display:flex; align-items:center; gap:6px; cursor:pointer; }
+.swatch { width:12px; height:12px; border-radius:2px; display:inline-block; }
+
+.chart { width:100%; }
+#chart1, #chart3 { height:400px; }
+#chart2 { height:360px; }
+
+@media (max-width:900px) { .row2 { grid-template-columns:1fr; } .kpis { grid-template-columns:1fr 1fr; } }
