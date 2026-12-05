@@ -1,21 +1,19 @@
 
-/* GlobalTech Electronics Dashboard
-   Frontend and interactive visualizations using amCharts 5.
-   Data is retrieved from the Flask backend.
-*/
+/* GlobalTech Sales Dashboard */
 
-const BRANCH_COLORS = [
+const $ = id => document.getElementById(id);
+
+const branchColors = [
     "#0F766E", "#C2410C", "#1D4ED8", "#A21CAF",
     "#CA8A04", "#BE123C", "#475569", "#16A34A"
 ];
 
-const CATEGORY_COLORS = [
+const categoryColors = [
     "#1D4ED8", "#0F766E", "#CA8A04",
     "#C2410C", "#A21CAF"
 ];
 
-// Branch coordinates from the project dataset
-const LOCATIONS = {
+const locations = {
     "Cairo": [30.04, 31.24],
     "Dubai": [25.20, 55.27],
     "London": [51.51, -0.13],
@@ -26,92 +24,60 @@ const LOCATIONS = {
     "Sydney": [-33.87, 151.21]
 };
 
-const $ = id => document.getElementById(id);
-
 let roots = {};
 let charts = {};
-let metadata = null;
-let dashboardData = {};
-let currentKpis = null;
-let requestVersion = 0;
+let meta;
+let kpis;
+let savedData = {};
+let loadId = 0;
 
-// ---------------- General functions ----------------
+// General functions
 
-function money(value) {
-    if (value == null || !Number.isFinite(Number(value))) {
-        return "N/A";
-    }
-
-    return Number(value).toLocaleString("en-US", {
-        style: "currency",
-        currency: "USD",
-        maximumFractionDigits: 0
-    });
+function money(n) {
+    return n == null ? "N/A" :
+        "$" + Math.round(n).toLocaleString("en-US");
 }
 
-function number(value) {
-    if (value == null || !Number.isFinite(Number(value))) {
-        return "N/A";
-    }
-
-    return Math.round(Number(value)).toLocaleString();
+function number(n) {
+    return n == null ? "N/A" :
+        Math.round(n).toLocaleString("en-US");
 }
 
 async function getJSON(url) {
     const response = await fetch(url);
 
     if (!response.ok) {
-        throw new Error("Request failed: " + url);
+        throw new Error("Could not load " + url);
     }
 
     return response.json();
 }
 
-// Display API errors without generating fake data
+function status(id, message) {
+    let p = $(id + "Status");
 
-function showStatus(id, message) {
-    const container = $(id);
+    if (!p) {
+        p = document.createElement("p");
+        p.id = id + "Status";
+        p.setAttribute("role", "status");
 
-    if (!container) return;
-
-    let status = $(id + "Status");
-
-    if (!status) {
-        status = document.createElement("p");
-        status.id = id + "Status";
-        status.setAttribute("role", "status");
-
-        container.parentNode.insertBefore(status, container);
+        $(id).before(p);
     }
 
-    status.textContent = message;
+    p.textContent = message;
 }
-
-function clearStatus(id) {
-    const status = $(id + "Status");
-
-    if (status) status.textContent = "";
-}
-
-// ---------------- amCharts setup ----------------
 
 function newRoot(id) {
-    if (roots[id]) {
-        roots[id].dispose();
-    }
+    if (roots[id]) roots[id].dispose();
 
     const root = am5.Root.new(id);
-
-    const themes = [
-        am5themes_Animated.new(root)
-    ];
+    const themes = [am5themes_Animated.new(root)];
 
     if (document.body.classList.contains("dark")) {
         themes.push(am5themes_Dark.new(root));
     }
 
     root.setThemes(themes);
-
     root.numberFormatter.set("numberFormat", "#.#a");
 
     roots[id] = root;
@@ -131,7 +97,7 @@ function newXY(root) {
     );
 }
 
-function axisTitle(axis, root, text, vertical) {
+function axisTitle(axis, root, text, vertical = false) {
     const label = am5.Label.new(root, vertical ? {
         text: text,
         rotation: -90,
@@ -148,6 +114,8 @@ function axisTitle(axis, root, text, vertical) {
     } else {
         axis.children.push(label);
     }
+
+    return label;
 }
 
 function tiltLabels(axis) {
@@ -159,7 +127,7 @@ function tiltLabels(axis) {
     });
 }
 
-function createLegend(chart, root) {
+function addLegend(chart, root) {
     const legend = chart.children.push(
         am5.Legend.new(root, {
             centerX: am5.p50,
@@ -168,55 +136,43 @@ function createLegend(chart, root) {
         })
     );
 
-    legend.labels.template.setAll({
-        fontSize: 12
-    });
-
+    legend.labels.template.set("fontSize", 11);
     legend.data.setAll(chart.series.values);
-
-    return legend;
 }
 
-// ---------------- Reusable column chart ----------------
+// Chart 1: Revenue by branch
 
-function createColumnChart(
-    id,
-    categoryField,
-    valueField,
-    xTitle,
-    yTitle,
-    color
-) {
-    const root = newRoot(id);
+function branchChart() {
+    const root = newRoot("chart1");
     const chart = newXY(root);
 
-    const xAxis = chart.xAxes.push(
+    const x = chart.xAxes.push(
         am5xy.CategoryAxis.new(root, {
-            categoryField: categoryField,
+            categoryField: "branch",
             renderer: am5xy.AxisRendererX.new(root, {
                 minGridDistance: 20
             })
         })
     );
 
-    const yAxis = chart.yAxes.push(
+    const y = chart.yAxes.push(
         am5xy.ValueAxis.new(root, {
             min: 0,
             renderer: am5xy.AxisRendererY.new(root, {})
         })
     );
 
-    axisTitle(xAxis, root, xTitle, false);
-    axisTitle(yAxis, root, yTitle, true);
-    tiltLabels(xAxis);
+    axisTitle(x, root, "Branch");
+    axisTitle(y, root, "Revenue (USD)", true);
+    tiltLabels(x);
 
     const series = chart.series.push(
         am5xy.ColumnSeries.new(root, {
-            name: yTitle,
-            xAxis: xAxis,
-            yAxis: yAxis,
-            valueYField: valueField,
-            categoryXField: categoryField,
+            name: "Revenue",
+            xAxis: x,
+            yAxis: y,
+            categoryXField: "branch",
+            valueYField: "revenue",
             tooltip: am5.Tooltip.new(root, {
                 labelText: "{categoryX}: ${valueY}"
             })
@@ -224,40 +180,25 @@ function createColumnChart(
     );
 
     series.columns.template.setAll({
-        fill: am5.color(color),
+        fill: am5.color("#0F766E"),
         strokeOpacity: 0,
-        cornerRadiusTL: 5,
-        cornerRadiusTR: 5
+        cornerRadiusTL: 4,
+        cornerRadiusTR: 4
     });
 
-    return {
-        setData(rows) {
-            xAxis.data.setAll(rows);
-            series.data.setAll(rows);
-        }
+    return rows => {
+        x.data.setAll(rows);
+        series.data.setAll(rows);
     };
 }
 
-// ---------------- Chart 1: Revenue by branch ----------------
+// Chart 2: Monthly sales by branch
 
-function createBranchChart() {
-    return createColumnChart(
-        "chart1",
-        "branch",
-        "revenue",
-        "Branch",
-        "Revenue (USD)",
-        "#0F766E"
-    );
-}
-
-// ---------------- Chart 2: Monthly revenue ----------------
-
-function createMonthlyChart(meta) {
+function monthlyChart() {
     const root = newRoot("chart2");
     const chart = newXY(root);
 
-    const xAxis = chart.xAxes.push(
+    const x = chart.xAxes.push(
         am5xy.DateAxis.new(root, {
             baseInterval: {
                 timeUnit: "month",
@@ -269,51 +210,49 @@ function createMonthlyChart(meta) {
         })
     );
 
-    const yAxis = chart.yAxes.push(
+    const y = chart.yAxes.push(
         am5xy.ValueAxis.new(root, {
-            min: 0,
             renderer: am5xy.AxisRendererY.new(root, {})
         })
     );
 
-    axisTitle(xAxis, root, "Month", false);
-    axisTitle(yAxis, root, "Revenue (USD)", true);
+    axisTitle(x, root, "Month");
 
-    chart.set("cursor", am5xy.XYCursor.new(root, {
-        behavior: "none"
-    }));
+    const yTitle = axisTitle(
+        y, root, "Revenue (USD)", true
+    );
 
-    const seriesList = {};
+    chart.set("cursor",
+        am5xy.XYCursor.new(root, {
+            behavior: "none"
+        })
+    );
+
+    const seriesList = [];
     const box = $("branchChecks");
 
-    box.replaceChildren();
+    box.innerHTML = "";
 
-    meta.branches.forEach((branch, index) => {
-        const color =
-            BRANCH_COLORS[index % BRANCH_COLORS.length];
+    meta.branches.forEach((branch, i) => {
+        const color = branchColors[i % branchColors.length];
 
         const series = chart.series.push(
             am5xy.LineSeries.new(root, {
                 name: branch,
-                xAxis: xAxis,
-                yAxis: yAxis,
-                valueYField: branch,
+                xAxis: x,
+                yAxis: y,
                 valueXField: "ts",
+                valueYField: branch,
                 stroke: am5.color(color),
                 fill: am5.color(color),
                 tooltip: am5.Tooltip.new(root, {
-                    labelText: "{name}: ${valueY}"
+                    labelText: "{name}: {valueY}"
                 })
             })
         );
 
-        series.strokes.template.setAll({
-            strokeWidth: 2.5
-        });
-
-        seriesList[branch] = series;
-
-        // Branch visibility checkboxes
+        series.strokes.template.set("strokeWidth", 2);
+        seriesList.push(series);
 
         const label = document.createElement("label");
         const input = document.createElement("input");
@@ -332,40 +271,63 @@ function createMonthlyChart(meta) {
             document.createTextNode(branch)
         );
 
-        input.addEventListener("change", () => {
+        input.onchange = () => {
             if (input.checked) {
                 series.show();
             } else {
                 series.hide();
             }
-        });
+        };
 
         box.appendChild(label);
     });
 
-    return {
-        setData(rows) {
-            const formatted = rows.map(row => ({
-                ...row,
-                ts: new Date(row.date).getTime()
-            }))
-            .filter(row => Number.isFinite(row.ts))
-            .sort((a, b) => a.ts - b.ts);
+    return rows => {
+        const metric = $("metricSelect").value;
 
-            Object.values(seriesList).forEach(series => {
-                series.data.setAll(formatted);
-            });
-        }
+        const title = {
+            revenue: "Revenue (USD)",
+            profit: "Profit (USD)",
+            quantity: "Units Sold"
+        }[metric];
+
+        yTitle.set("text", title);
+
+        const section = $("chart2").closest(".panel");
+
+        section.querySelector("h2").textContent =
+            "Monthly " + title + " by Branch";
+
+        section.querySelector("p").textContent =
+            "Select a metric and use the checkboxes to compare branches.";
+
+        const data = rows.map(row => ({
+            ...row,
+            ts: new Date(row.date).getTime()
+        }));
+
+        data.sort((a, b) => a.ts - b.ts);
+
+        seriesList.forEach(series => {
+            series.data.setAll(data);
+
+            series.get("tooltip").set(
+                "labelText",
+                metric === "quantity"
+                    ? "{name}: {valueY} units"
+                    : "{name}: ${valueY}"
+            );
+        });
     };
 }
 
-// ---------------- Chart 3: Stacked categories ----------------
+// Chart 3: Revenue by category in each branch
 
-function createCategoryChart(meta) {
+function categoryChart() {
     const root = newRoot("chart3");
     const chart = newXY(root);
 
-    const xAxis = chart.xAxes.push(
+    const x = chart.xAxes.push(
         am5xy.CategoryAxis.new(root, {
             categoryField: "branch",
             renderer: am5xy.AxisRendererX.new(root, {
@@ -374,68 +336,60 @@ function createCategoryChart(meta) {
         })
     );
 
-    const yAxis = chart.yAxes.push(
+    const y = chart.yAxes.push(
         am5xy.ValueAxis.new(root, {
             min: 0,
             renderer: am5xy.AxisRendererY.new(root, {})
         })
     );
 
-    axisTitle(xAxis, root, "Branch", false);
-    axisTitle(yAxis, root, "Revenue (USD)", true);
-
-    tiltLabels(xAxis);
+    axisTitle(x, root, "Branch");
+    axisTitle(y, root, "Revenue (USD)", true);
+    tiltLabels(x);
 
     const seriesList = [];
 
-    meta.categories.forEach((category, index) => {
-        const color =
-            CATEGORY_COLORS[index % CATEGORY_COLORS.length];
+    meta.categories.forEach((category, i) => {
+        const color = categoryColors[i % categoryColors.length];
 
         const series = chart.series.push(
             am5xy.ColumnSeries.new(root, {
                 name: category,
                 stacked: true,
-                xAxis: xAxis,
-                yAxis: yAxis,
+                xAxis: x,
+                yAxis: y,
                 valueYField: category,
                 categoryXField: "branch",
                 fill: am5.color(color),
                 stroke: am5.color(color),
                 tooltip: am5.Tooltip.new(root, {
-                    labelText:
-                        "{name} - {categoryX}: ${valueY}"
+                    labelText: "{name}: ${valueY}"
                 })
             })
         );
 
-        series.columns.template.setAll({
-            strokeOpacity: 0
-        });
-
+        series.columns.template.set("strokeOpacity", 0);
         seriesList.push(series);
     });
 
-    createLegend(chart, root);
+    addLegend(chart, root);
 
-    return {
-        setData(rows) {
-            xAxis.data.setAll(rows);
+    return rows => {
+        x.data.setAll(rows);
 
-            seriesList.forEach(series => {
-                series.data.setAll(rows);
-            });
-        }
+        seriesList.forEach(series => {
+            series.data.setAll(rows);
+        });
     };
 }
 
-// ---------------- Chart 4: Top products ----------------
+// Chart 4: Top products
 
-function createProductsChart() {
+function productsChart() {
     const root = newRoot("chart4");
     const chart = newXY(root);
 
-    const yAxis = chart.yAxes.push(
+    const y = chart.yAxes.push(
         am5xy.CategoryAxis.new(root, {
             categoryField: "product",
             renderer: am5xy.AxisRendererY.new(root, {
@@ -445,28 +399,25 @@ function createProductsChart() {
         })
     );
 
-    const xAxis = chart.xAxes.push(
+    const x = chart.xAxes.push(
         am5xy.ValueAxis.new(root, {
-            min: 0,
             renderer: am5xy.AxisRendererX.new(root, {})
         })
     );
 
-    yAxis.get("renderer").labels.template.setAll({
-        fontSize: 11
-    });
+    y.get("renderer").labels.template.set("fontSize", 11);
 
-    axisTitle(xAxis, root, "Revenue (USD)", false);
+    const xTitle = axisTitle(x, root, "Revenue (USD)");
 
     const series = chart.series.push(
         am5xy.ColumnSeries.new(root, {
-            name: "Revenue",
-            xAxis: xAxis,
-            yAxis: yAxis,
-            valueXField: "revenue",
+            name: "Top Products",
+            xAxis: x,
+            yAxis: y,
+            valueXField: "value",
             categoryYField: "product",
             tooltip: am5.Tooltip.new(root, {
-                labelText: "{categoryY}: ${valueX}"
+                labelText: "{categoryY}: {valueX}"
             })
         })
     );
@@ -478,67 +429,70 @@ function createProductsChart() {
         cornerRadiusBR: 4
     });
 
-    return {
-        setData(rows) {
-            const top = rows
-                .map(row => ({
-                    product: row.product ||
-                             row.product_name ||
-                             row.name,
-                    revenue: Number(row.revenue)
-                }))
-                .filter(row =>
-                    row.product &&
-                    Number.isFinite(row.revenue)
-                )
-                .sort((a, b) => b.revenue - a.revenue)
-                .slice(0, 8);
+    return rows => {
+        const metric = $("metricSelect").value;
 
-            if (rows.length && !top.length) {
-                throw new Error("Unexpected product data format");
-            }
+        const title = {
+            revenue: "Revenue (USD)",
+            profit: "Profit (USD)",
+            quantity: "Units Sold"
+        }[metric];
 
-            yAxis.data.setAll(top);
-            series.data.setAll(top);
-        }
+        xTitle.set("text", title);
+
+        const section = $("chart4").closest(".panel");
+
+        section.querySelector("h2").textContent =
+            "Top Products by " + title;
+
+        section.querySelector("p").textContent =
+            "Compare the eight leading products using the selected metric.";
+
+        series.get("tooltip").set(
+            "labelText",
+            metric === "quantity"
+                ? "{categoryY}: {valueX} units"
+                : "{categoryY}: ${valueX}"
+        );
+
+        y.data.setAll(rows);
+        series.data.setAll(rows);
     };
 }
 
-// ---------------- Chart 5: Employees vs profit ----------------
+// Chart 5: Employees vs profit
 
-function createEmployeesChart() {
+function employeesChart() {
     const root = newRoot("chart5");
     const chart = newXY(root);
 
-    const xAxis = chart.xAxes.push(
+    const x = chart.xAxes.push(
         am5xy.ValueAxis.new(root, {
             min: 0,
             renderer: am5xy.AxisRendererX.new(root, {})
         })
     );
 
-    const yAxis = chart.yAxes.push(
+    const y = chart.yAxes.push(
         am5xy.ValueAxis.new(root, {
             renderer: am5xy.AxisRendererY.new(root, {})
         })
     );
 
-    axisTitle(xAxis, root, "Number of Employees", false);
-    axisTitle(yAxis, root, "Profit (USD)", true);
+    axisTitle(x, root, "Number of Employees");
+    axisTitle(y, root, "Profit (USD)", true);
 
     const series = chart.series.push(
         am5xy.LineSeries.new(root, {
-            name: "Branch",
-            xAxis: xAxis,
-            yAxis: yAxis,
-            valueXField: "employees",
+            xAxis: x,
+            yAxis: y,
+            valueXField: "num_employees",
             valueYField: "profit"
         })
     );
 
-    series.strokes.template.setAll({
-        strokeOpacity: 0
-    });
+    // Hide lines to display only scatter points
+    series.strokes.template.set("strokeOpacity", 0);
 
     series.bullets.push(() => {
         return am5.Bullet.new(root, {
@@ -553,39 +507,18 @@ function createEmployeesChart() {
         });
     });
 
-    return {
-        setData(rows) {
-            const formatted = rows.map(row => ({
-                branch: row.branch || row.name,
-                employees: Number(
-                    row.num_employees ??
-                    row.employees ??
-                    row.employee_count ??
-                    row.headcount
-                ),
-                profit: Number(row.profit)
-            })).filter(row =>
-                row.branch &&
-                Number.isFinite(row.employees) &&
-                Number.isFinite(row.profit)
-            );
-
-            if (rows.length && !formatted.length) {
-                throw new Error("Unexpected employee data format");
-            }
-
-            series.data.setAll(formatted);
-        }
+    return rows => {
+        series.data.setAll(rows);
     };
 }
 
-// ---------------- Chart 6: Actual vs target ----------------
+// Chart 6: Actual revenue vs target
 
-function createTargetChart() {
+function targetsChart() {
     const root = newRoot("chart6");
     const chart = newXY(root);
 
-    const xAxis = chart.xAxes.push(
+    const x = chart.xAxes.push(
         am5xy.CategoryAxis.new(root, {
             categoryField: "branch",
             renderer: am5xy.AxisRendererX.new(root, {
@@ -594,39 +527,35 @@ function createTargetChart() {
         })
     );
 
-    const yAxis = chart.yAxes.push(
+    const y = chart.yAxes.push(
         am5xy.ValueAxis.new(root, {
             min: 0,
             renderer: am5xy.AxisRendererY.new(root, {})
         })
     );
 
-    axisTitle(xAxis, root, "Branch", false);
-    axisTitle(yAxis, root, "Revenue (USD)", true);
-
-    tiltLabels(xAxis);
+    axisTitle(x, root, "Branch");
+    axisTitle(y, root, "Revenue (USD)", true);
+    tiltLabels(x);
 
     function addSeries(name, field, color) {
         const series = chart.series.push(
             am5xy.ColumnSeries.new(root, {
                 name: name,
-                xAxis: xAxis,
-                yAxis: yAxis,
+                xAxis: x,
+                yAxis: y,
                 valueYField: field,
                 categoryXField: "branch",
                 fill: am5.color(color),
                 stroke: am5.color(color),
                 tooltip: am5.Tooltip.new(root, {
-                    labelText: "{name}: ${valueY}"
+                    labelText:
+                        "{name}: ${valueY}\nAchievement: {achievement_pct}%"
                 })
             })
         );
 
-        series.columns.template.setAll({
-            strokeOpacity: 0,
-            cornerRadiusTL: 3,
-            cornerRadiusTR: 3
-        });
+        series.columns.template.set("strokeOpacity", 0);
 
         return series;
     }
@@ -639,59 +568,18 @@ function createTargetChart() {
         "Target Revenue", "target", "#94A3B8"
     );
 
-    createLegend(chart, root);
+    addLegend(chart, root);
 
-    return {
-        setData(rows) {
-            const formatted = rows.map(row => ({
-                branch: row.branch || row.name,
-                actual: Number(
-                    row.actual_revenue ??
-                    row.actual ??
-                    row.revenue
-                ),
-                target: Number(
-                    row.target_revenue ??
-                    row.target
-                )
-            })).filter(row =>
-                row.branch &&
-                Number.isFinite(row.actual) &&
-                Number.isFinite(row.target)
-            );
-
-            if (rows.length && !formatted.length) {
-                throw new Error("Unexpected target data format");
-            }
-
-            // Combine branch totals if API returns several years
-            const grouped = {};
-
-            formatted.forEach(row => {
-                if (!grouped[row.branch]) {
-                    grouped[row.branch] = {
-                        branch: row.branch,
-                        actual: 0,
-                        target: 0
-                    };
-                }
-
-                grouped[row.branch].actual += row.actual;
-                grouped[row.branch].target += row.target;
-            });
-
-            const data = Object.values(grouped);
-
-            xAxis.data.setAll(data);
-            actual.data.setAll(data);
-            target.data.setAll(data);
-        }
+    return rows => {
+        x.data.setAll(rows);
+        actual.data.setAll(rows);
+        target.data.setAll(rows);
     };
 }
 
-// ---------------- Bonus: Interactive world map ----------------
+// Interactive world map
 
-function createWorldMap() {
+function worldMap() {
     const root = newRoot("mapChart");
 
     const map = root.container.children.push(
@@ -702,24 +590,18 @@ function createWorldMap() {
         })
     );
 
-    const polygons = map.series.push(
+    const countries = map.series.push(
         am5map.MapPolygonSeries.new(root, {
             geoJSON: am5geodata_worldLow,
             exclude: ["AQ"]
         })
     );
 
-    const dark =
-        document.body.classList.contains("dark");
+    const dark = document.body.classList.contains("dark");
 
-    polygons.mapPolygons.template.setAll({
-        fill: am5.color(
-            dark ? "#334155" : "#D5E0E7"
-        ),
-        stroke: am5.color(
-            dark ? "#64748B" : "#FFFFFF"
-        ),
-        strokeWidth: 0.5
+    countries.mapPolygons.template.setAll({
+        fill: am5.color(dark ? "#334155" : "#D5E0E7"),
+        stroke: am5.color(dark ? "#64748B" : "#FFFFFF")
     });
 
     const points = map.series.push(
@@ -729,11 +611,11 @@ function createWorldMap() {
         })
     );
 
-    points.bullets.push((root, series, dataItem) => {
-        const row = dataItem.dataContext;
+    points.bullets.push((root, series, item) => {
+        const row = item.dataContext;
 
         const circle = am5.Circle.new(root, {
-            radius: row.radius || 8,
+            radius: row.radius,
             fill: am5.color("#0F766E"),
             fillOpacity: 0.85,
             stroke: am5.color("#FFFFFF"),
@@ -745,11 +627,11 @@ function createWorldMap() {
         });
 
         circle.events.on("click", () => {
-            showStatus(
+            status(
                 "mapChart",
-                row.branch +
-                " | Revenue: " + row.revenueLabel +
-                " | Profit: " + row.profitLabel
+                row.branch + " | Revenue: " +
+                row.revenueLabel + " | Profit: " +
+                row.profitLabel
             );
         });
 
@@ -758,186 +640,162 @@ function createWorldMap() {
         });
     });
 
-    map.set("zoomControl", am5map.ZoomControl.new(root, {}));
+    map.set(
+        "zoomControl",
+        am5map.ZoomControl.new(root, {})
+    );
 
-    return {
-        setData(rows) {
-            const maxRevenue = Math.max(
-                1,
-                ...rows.map(row => Number(row.revenue) || 0)
-            );
+    return rows => {
+        const maxRevenue = Math.max(
+            1,
+            ...rows.map(row => row.revenue)
+        );
 
-            const data = rows
-                .filter(row => LOCATIONS[row.branch])
-                .map(row => ({
-                    branch: row.branch,
-                    lat: LOCATIONS[row.branch][0],
-                    lon: LOCATIONS[row.branch][1],
-                    revenueLabel: money(row.revenue),
-                    profitLabel: money(row.profit),
-                    radius: 6 + 12 * Math.sqrt(
-                        Math.max(0, Number(row.revenue) || 0) /
-                        maxRevenue
-                    )
-                }));
+        const data = rows
+            .filter(row => locations[row.branch])
+            .map(row => ({
+                branch: row.branch,
+                lat: locations[row.branch][0],
+                lon: locations[row.branch][1],
+                revenueLabel: money(row.revenue),
+                profitLabel: money(row.profit),
+                radius: 6 + 12 * Math.sqrt(
+                    Math.max(0, row.revenue) / maxRevenue
+                )
+            }));
 
-            points.data.setAll(data);
-        }
+        points.data.setAll(data);
     };
 }
 
-// ---------------- KPI cards ----------------
+// KPI cards
 
-function updateKpis(kpis) {
-    currentKpis = kpis;
+function updateKpis(data) {
+    kpis = data;
 
-    $("kpiRevenue").textContent = money(kpis.revenue);
-    $("kpiProfit").textContent = money(kpis.profit);
-    $("kpiUnits").textContent = number(kpis.units);
+    $("kpiRevenue").textContent = money(data.revenue);
+    $("kpiProfit").textContent = money(data.profit);
+    $("kpiUnits").textContent = number(data.units);
 
     $("kpiMargin").textContent =
-        kpis.margin_pct == null
+        data.margin_pct == null
             ? "N/A"
-            : kpis.margin_pct + "%";
+            : data.margin_pct + "%";
 
-    updateSimulation();
+    simulate();
 }
 
-// ---------------- Bonus: Smart insights ----------------
+// Business insights
 
-function updateInsights(rows) {
-    const container = $("insightsContainer");
+function showInsights(rows) {
+    const box = $("insightsContainer");
 
-    container.replaceChildren();
+    box.innerHTML = "";
 
-    function addInsight(title, description) {
+    function add(title, text) {
         const card = document.createElement("div");
         const heading = document.createElement("strong");
-        const paragraph = document.createElement("p");
+        const p = document.createElement("p");
 
         card.className = "insight";
         heading.textContent = title;
-        paragraph.textContent = description;
+        p.textContent = text;
 
-        card.append(heading, paragraph);
-        container.appendChild(card);
+        card.append(heading, p);
+        box.appendChild(card);
     }
 
     if (!rows.length) {
-        addInsight(
-            "No data available",
-            "Select a period containing sales records."
-        );
-
+        add("No data", "No branch data available.");
         return;
     }
 
-    const ranked = [...rows].sort(
-        (a, b) => Number(b.revenue) - Number(a.revenue)
+    const sorted = [...rows].sort(
+        (a, b) => b.revenue - a.revenue
     );
 
-    const best = ranked[0];
+    const best = sorted[0];
+    const lowest = sorted[sorted.length - 1];
 
-    const lowest = ranked[ranked.length - 1];
-
-    const mostProfitable = [...rows].sort(
-        (a, b) => Number(b.profit) - Number(a.profit)
+    const bestProfit = [...rows].sort(
+        (a, b) => b.profit - a.profit
     )[0];
 
     const total = rows.reduce(
-        (sum, row) => sum + Number(row.revenue || 0),
-        0
+        (sum, row) => sum + row.revenue, 0
     );
 
     const share = total > 0
-        ? (Number(best.revenue) / total * 100).toFixed(1)
-        : "0.0";
+        ? (best.revenue / total * 100).toFixed(1)
+        : "0";
 
-    addInsight(
-        "Highest Revenue Branch",
+    add(
+        "Highest Revenue",
         best.branch + " generated " +
         money(best.revenue) + ", representing " +
-        share + "% of total revenue."
+        share + "% of the selected revenue."
     );
 
-    addInsight(
-        "Most Profitable Branch",
-        mostProfitable.branch +
-        " recorded the highest profit of " +
-        money(mostProfitable.profit) + "."
+    add(
+        "Highest Profit",
+        bestProfit.branch + " recorded " +
+        money(bestProfit.profit) + " in profit."
     );
 
-    addInsight(
-        "Growth Opportunity",
-        lowest.branch +
-        " has the lowest revenue in the selected period. " +
-        "Further analysis may identify improvement opportunities."
+    add(
+        "Lowest Revenue",
+        lowest.branch + " generated " +
+        money(lowest.revenue) + " in the selected period."
     );
 }
 
-// ---------------- Bonus: What-if simulator ----------------
+// What-if analysis
 
-function updateSimulation() {
+function simulate() {
     const price = Number($("priceSlider").value);
     const cost = Number($("costSlider").value);
     const volume = Number($("volumeSlider").value);
 
-    function percentage(value) {
-        return (value > 0 ? "+" : "") + value + "%";
-    }
+    $("priceValue").textContent = price + "%";
+    $("costValue").textContent = cost + "%";
+    $("volumeValue").textContent = volume + "%";
 
-    $("priceValue").textContent = percentage(price);
-    $("costValue").textContent = percentage(cost);
-    $("volumeValue").textContent = percentage(volume);
+    if (!kpis || kpis.revenue == null ||
+        kpis.profit == null) {
 
-    if (
-        !currentKpis ||
-        currentKpis.revenue == null ||
-        currentKpis.profit == null
-    ) {
         ["simRevenue", "simCost", "simProfit", "simChange"]
             .forEach(id => $(id).textContent = "N/A");
 
         return;
     }
 
-    const baseRevenue = Number(currentKpis.revenue);
-    const baseProfit = Number(currentKpis.profit);
+    const originalRevenue = kpis.revenue;
+    const originalProfit = kpis.profit;
+    const originalCost = originalRevenue - originalProfit;
 
-    const baseCost = baseRevenue - baseProfit;
+    const revenue = originalRevenue *
+        (1 + price / 100) * (1 + volume / 100);
 
-    // Hypothetical scenario with constant product mix
+    const totalCost = originalCost *
+        (1 + cost / 100) * (1 + volume / 100);
 
-    const projectedRevenue =
-        baseRevenue *
-        (1 + price / 100) *
-        (1 + volume / 100);
+    const profit = revenue - totalCost;
 
-    const projectedCost =
-        baseCost *
-        (1 + cost / 100) *
-        (1 + volume / 100);
-
-    const projectedProfit =
-        projectedRevenue - projectedCost;
-
-    const profitChange = baseProfit !== 0
-        ? (projectedProfit - baseProfit) /
-          Math.abs(baseProfit) * 100
+    const change = originalProfit !== 0
+        ? (profit - originalProfit) /
+          Math.abs(originalProfit) * 100
         : null;
 
-    $("simRevenue").textContent = money(projectedRevenue);
-    $("simCost").textContent = money(projectedCost);
-    $("simProfit").textContent = money(projectedProfit);
+    $("simRevenue").textContent = money(revenue);
+    $("simCost").textContent = money(totalCost);
+    $("simProfit").textContent = money(profit);
 
-    $("simChange").textContent = profitChange == null
+    $("simChange").textContent = change == null
         ? "N/A"
-        : percentage(Number(profitChange.toFixed(1)));
+        : change.toFixed(1) + "%";
 
     $("simChange").style.color =
-        projectedProfit >= baseProfit
-            ? "#16A34A"
-            : "#DC2626";
+        profit >= originalProfit ? "#16A34A" : "#DC2626";
 }
 
 function resetSimulation() {
@@ -945,165 +803,146 @@ function resetSimulation() {
     $("costSlider").value = 0;
     $("volumeSlider").value = 0;
 
-    updateSimulation();
+    simulate();
 }
 
-// ---------------- Create all charts ----------------
+// Add the region and metric filters
+
+function createFilter(id, label, options) {
+    const box = document.createElement("div");
+
+    const title = document.createElement("label");
+    title.htmlFor = id;
+    title.textContent = label;
+
+    const select = document.createElement("select");
+    select.id = id;
+
+    options.forEach(option => {
+        select.add(new Option(option[0], option[1]));
+    });
+
+    box.append(title, select);
+
+    $("resetFilters").before(box);
+
+    select.onchange = loadDashboard;
+
+    return select;
+}
+
+// Create charts
 
 function buildCharts() {
-    charts.chart1 = createBranchChart();
-    charts.chart2 = createMonthlyChart(metadata);
-    charts.chart3 = createCategoryChart(metadata);
-    charts.chart4 = createProductsChart();
-    charts.chart5 = createEmployeesChart();
-    charts.chart6 = createTargetChart();
-
-    charts.mapChart = createWorldMap();
+    charts = {
+        chart1: branchChart(),
+        chart2: monthlyChart(),
+        chart3: categoryChart(),
+        chart4: productsChart(),
+        chart5: employeesChart(),
+        chart6: targetsChart(),
+        mapChart: worldMap()
+    };
 }
 
-// ---------------- API integration ----------------
+// Load data from Flask
 
-async function fetchFirstAvailable(paths, year) {
-    let lastError;
+async function loadDashboard() {
+    const id = ++loadId;
 
-    for (const path of paths) {
-        try {
-            const data = await getJSON(
-                path + "?year=" + encodeURIComponent(year)
-            );
+    const year = $("yearSelect").value;
+    const region = $("regionSelect").value;
+    const metric = $("metricSelect").value;
 
-            if (!Array.isArray(data)) {
-                throw new Error("Expected an array");
-            }
-
-            return data;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-
-    throw lastError;
-}
-
-async function loadDashboard(year) {
-    const version = ++requestVersion;
-
-    dashboardData = {};
-    currentKpis = null;
-
-    Object.keys(charts).forEach(id => {
-        charts[id].setData([]);
-        showStatus(id, "Loading data...");
+    const filters = new URLSearchParams({
+        year: year,
+        region: region
     });
 
-    ["kpiRevenue", "kpiProfit", "kpiUnits", "kpiMargin"]
-        .forEach(id => $(id).textContent = "...");
+    const url = "?" + filters.toString();
+    const metricUrl = url +
+        "&metric=" + encodeURIComponent(metric);
 
-    updateSimulation();
-    updateInsights([]);
+    savedData = {};
+    kpis = null;
 
-    // Update the KPI cards
-
-    const kpiTask = getJSON(
-        "/api/kpis?year=" + encodeURIComponent(year)
-    ).then(kpis => {
-        if (version !== requestVersion) return;
-
-        dashboardData.kpis = kpis;
-        updateKpis(kpis);
-    }).catch(error => {
-        if (version !== requestVersion) return;
-
-        ["kpiRevenue", "kpiProfit", "kpiUnits", "kpiMargin"]
-            .forEach(id => $(id).textContent = "N/A");
-
-        console.error(error);
+    Object.keys(charts).forEach(name => {
+        charts[name]([]);
+        status(name, "Loading data...");
     });
 
-    // Existing and proposed API endpoints
+    updateKpis({});
+    showInsights([]);
+
+    $("insightsContainer").textContent =
+        "Loading business insights...";
 
     const requests = {
-        chart1: ["/api/branch_summary"],
-        chart2: ["/api/monthly_sales"],
-        chart3: ["/api/category_by_branch"],
-        chart4: [
-            "/api/top_products",
-            "/api/product_summary"
-        ],
-        chart5: [
-            "/api/employees_vs_profit",
-            "/api/employees_profit",
-            "/api/employees"
-        ],
-        chart6: [
-            "/api/targets",
-            "/api/target_comparison"
-        ]
+        chart1: "/api/branch_summary" + url,
+        chart2: "/api/monthly_sales" + metricUrl,
+        chart3: "/api/category_by_branch" + url,
+        chart4: "/api/top_products" + metricUrl + "&limit=8",
+        chart5: "/api/employees_vs_profit" + url,
+        chart6: "/api/targets_vs_actual" + url
     };
 
     const tasks = Object.entries(requests).map(
-        async ([id, paths]) => {
+        async ([name, endpoint]) => {
             try {
-                const rows =
-                    await fetchFirstAvailable(paths, year);
+                const rows = await getJSON(endpoint);
 
-                if (version !== requestVersion) return;
+                if (id !== loadId) return;
 
-                charts[id].setData(rows);
+                charts[name](rows);
+                savedData[name] = rows;
 
-                dashboardData[id] = rows;
+                status(
+                    name,
+                    rows.length ? "" : "No data available."
+                );
 
-                if (rows.length) {
-                    clearStatus(id);
-                } else {
-                    showStatus(id, "No data for this period.");
-                }
+                if (name === "chart1") {
+                    charts.mapChart(rows);
+                    savedData.mapChart = rows;
 
-                // Reuse branch data for map and insights
+                    status(
+                        "mapChart",
+                        rows.length ? "" : "No branch data."
+                    );
 
-                if (id === "chart1") {
-                    charts.mapChart.setData(rows);
-
-                    dashboardData.mapChart = rows;
-
-                    if (rows.length) {
-                        clearStatus("mapChart");
-                    } else {
-                        showStatus(
-                            "mapChart",
-                            "No branch data available."
-                        );
-                    }
-
-                    updateInsights(rows);
+                    showInsights(rows);
                 }
 
             } catch (error) {
-                if (version !== requestVersion) return;
+                if (id !== loadId) return;
 
-                showStatus(
-                    id,
-                    "Data unavailable. Check the backend API."
-                );
+                status(name, "Could not load data.");
 
-                if (id === "chart1") {
-                    showStatus(
-                        "mapChart",
-                        "Branch data unavailable."
-                    );
+                if (name === "chart1") {
+                    status("mapChart", "Could not load branch data.");
+                    showInsights([]);
                 }
 
-                console.error(id, error);
+                console.error(error);
             }
         }
     );
 
-    await Promise.allSettled([kpiTask, ...tasks]);
+    const kpiTask = getJSON("/api/kpis" + url)
+        .then(data => {
+            if (id === loadId) updateKpis(data);
+        })
+        .catch(error => {
+            if (id === loadId) updateKpis({});
+            console.error(error);
+        });
+
+    await Promise.allSettled([...tasks, kpiTask]);
 }
 
-// ---------------- Dark / Light mode ----------------
+// Dark and light mode
 
-function applyTheme(dark) {
+function setTheme(dark) {
     document.body.classList.toggle("dark", dark);
 
     $("themeToggle").textContent =
@@ -1115,119 +954,111 @@ function applyTheme(dark) {
             dark ? "dark" : "light"
         );
     } catch (error) {
-        console.warn("Theme preference could not be saved");
+        console.log("Theme preference not saved");
     }
 }
 
-$("themeToggle").addEventListener("click", () => {
-    const dark =
-        !document.body.classList.contains("dark");
+$("themeToggle").onclick = () => {
+    const dark = !document.body.classList.contains("dark");
 
-    applyTheme(dark);
+    setTheme(dark);
 
-    if (metadata) {
-        // Preserve selected branch checkboxes
+    if (!meta) return;
 
-        const previousSelections = {};
+    const hidden = [
+        ...$("branchChecks").querySelectorAll("input")
+    ].filter(input => !input.checked)
+     .map(input => input.value);
 
-        $("branchChecks")
-            .querySelectorAll("input")
-            .forEach(input => {
-                previousSelections[input.value] = input.checked;
-            });
+    buildCharts();
 
-        buildCharts();
+    Object.keys(savedData).forEach(name => {
+        charts[name](savedData[name]);
+    });
 
-        Object.keys(charts).forEach(id => {
-            if (dashboardData[id]) {
-                charts[id].setData(dashboardData[id]);
+    $("branchChecks").querySelectorAll("input")
+        .forEach(input => {
+            if (hidden.includes(input.value)) {
+                input.checked = false;
+                input.dispatchEvent(new Event("change"));
             }
         });
+};
 
-        $("branchChecks")
-            .querySelectorAll("input")
-            .forEach(input => {
-                if (previousSelections[input.value] === false) {
-                    input.checked = false;
-                    input.dispatchEvent(new Event("change"));
-                }
-            });
-    }
-});
+// Page setup
 
-// ---------------- User interaction ----------------
-
-$("yearSelect").addEventListener("change", () => {
-    loadDashboard($("yearSelect").value);
-});
-
-$("resetFilters").addEventListener("click", () => {
-    $("yearSelect").value = "all";
-
-    $("branchChecks")
-        .querySelectorAll("input")
-        .forEach(input => {
-            input.checked = true;
-            input.dispatchEvent(new Event("change"));
-        });
-
-    resetSimulation();
-    loadDashboard("all");
-});
-
-["priceSlider", "costSlider", "volumeSlider"].forEach(id => {
-    $(id).addEventListener("input", updateSimulation);
-});
-
-$("resetSimulation").addEventListener(
-    "click",
-    resetSimulation
-);
-
-// ---------------- Initialize dashboard ----------------
-
-async function initialize() {
+am5.ready(async function () {
     try {
-        let savedTheme = "light";
+        let theme = "light";
 
         try {
-            savedTheme =
-                localStorage.getItem("globaltech-theme");
+            theme = localStorage.getItem("globaltech-theme");
         } catch (error) {
-            console.warn("Theme storage unavailable");
+            console.log("Theme preference unavailable");
         }
 
-        applyTheme(savedTheme === "dark");
+        setTheme(theme === "dark");
 
-        const [meta, years] = await Promise.all([
+        const data = await Promise.all([
             getJSON("/api/meta"),
-            getJSON("/api/years")
+            getJSON("/api/years"),
+            getJSON("/api/regions")
         ]);
 
-        metadata = meta;
+        meta = data[0];
 
-        const select = $("yearSelect");
+        const yearSelect = $("yearSelect");
 
-        select.replaceChildren();
+        yearSelect.add(new Option("All Years", "all"));
 
-        select.add(new Option("All years", "all"));
-
-        years.forEach(year => {
-            select.add(new Option(year, year));
+        data[1].forEach(year => {
+            yearSelect.add(new Option(year, year));
         });
+
+        createFilter("regionSelect", "Region", [
+            ["All Regions", "all"],
+            ...data[2].map(region => [region, region])
+        ]);
+
+        createFilter("metricSelect", "Sales Metric", [
+            ["Revenue", "revenue"],
+            ["Profit", "profit"],
+            ["Units Sold", "quantity"]
+        ]);
 
         buildCharts();
 
-        await loadDashboard("all");
+        yearSelect.onchange = loadDashboard;
+
+        $("resetFilters").onclick = () => {
+            yearSelect.value = "all";
+            $("regionSelect").value = "all";
+            $("metricSelect").value = "revenue";
+
+            $("branchChecks").querySelectorAll("input")
+                .forEach(input => {
+                    input.checked = true;
+                    input.dispatchEvent(new Event("change"));
+                });
+
+            resetSimulation();
+            loadDashboard();
+        };
+
+        ["priceSlider", "costSlider", "volumeSlider"]
+            .forEach(id => {
+                $(id).oninput = simulate;
+            });
+
+        $("resetSimulation").onclick = resetSimulation;
+
+        await loadDashboard();
 
     } catch (error) {
-        console.error("Dashboard initialization failed", error);
-
-        showStatus(
-            "chart2",
-            "Unable to initialize dashboard. Check the Flask server and API endpoints."
+        status("chart2",
+            "Dashboard could not start. Check the Flask server."
         );
-    }
-}
 
-am5.ready(initialize);
+        console.error(error);
+    }
+});
