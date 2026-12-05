@@ -11,13 +11,16 @@ function newRoot(id) {
 }
 function newXY(root) {
   return root.container.children.push(am5xy.XYChart.new(root, {
-    panX: false, panY: false, wheelX: "none", wheelY: "none" }));
+        panX: false, panY: false, wheelX: "none", wheelY: "none", layout: root.verticalLayout }));
 }
 function axisTitle(axis, root, text, vertical) {
   var label = am5.Label.new(root, vertical
     ? { text: text, rotation: -90, y: am5.p50, centerX: am5.p50 }
     : { text: text, x: am5.p50, centerX: am5.p50 });
   if (vertical) { axis.children.unshift(label); } else { axis.children.push(label); }
+}
+function tiltLabels(axis) {
+  axis.get("renderer").labels.template.setAll({ rotation: -35, centerY: am5.p50, centerX: am5.p100, paddingRight: 4 });
 }
 function money(n) { return "$" + Math.round(n).toLocaleString(); }
 
@@ -28,6 +31,7 @@ var x1 = chart1.xAxes.push(am5xy.CategoryAxis.new(root1, {
   categoryField: "branch", renderer: am5xy.AxisRendererX.new(root1, { minGridDistance: 20 }) }));
 var y1 = chart1.yAxes.push(am5xy.ValueAxis.new(root1, { min: 0, renderer: am5xy.AxisRendererY.new(root1, {}) }));
 axisTitle(x1, root1, "Branch", false);
+tiltLabels(x1);
 axisTitle(y1, root1, "Revenue (USD)", true);
 var series1 = chart1.series.push(am5xy.ColumnSeries.new(root1, {
   name: "Revenue", xAxis: x1, yAxis: y1, valueYField: "revenue", categoryXField: "branch",
@@ -52,6 +56,7 @@ var x3 = chart3.xAxes.push(am5xy.CategoryAxis.new(root3, {
   categoryField: "branch", renderer: am5xy.AxisRendererX.new(root3, { minGridDistance: 20 }) }));
 var y3 = chart3.yAxes.push(am5xy.ValueAxis.new(root3, { min: 0, renderer: am5xy.AxisRendererY.new(root3, {}) }));
 axisTitle(x3, root3, "Branch", false);
+tiltLabels(x3);
 axisTitle(y3, root3, "Revenue (USD)", true);
 var stackSeries = [];
 
