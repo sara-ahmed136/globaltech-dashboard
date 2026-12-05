@@ -166,5 +166,32 @@ def api_targets_vs_actual():
     return jsonify(rows)
 
 
+@app.route("/api/growth")
+def api_growth():
+    """Year-over-year revenue growth. ?by=branch (default) | category   (+ ?region= filter).
+    Needs several years of data, so the ?year= filter is not used here."""
+    column = "category" if request.args.get("by") == "category" else "branch"
+    region = request.args.get("region", "all")
+    where, params = "", ()
+    if region != "all":
+        where, params = " WHERE region = ? ", (region,)
+    rows = query("SELECT " + column + " AS name, year, SUM(revenue) AS revenue FROM v_sales_detail" +
+                 where + " GROUP BY " + column + ", year ORDER BY name, year", params)
+    revenue = {}                                          # name -> {year: revenue}
+    for r in rows:
+        revenue.setdefault(r["name"], {})[r["year"]] = round(r["revenue"], 2)
+    out = []
+    for name, by_year in revenue.items():
+        years = sorted(by_year)
+        growth = {}
+        for prev, cur in zip(years, years[1:]):           # compare each year with the one before
+            growth[str(cur)] = round(100.0 * (by_year[cur] - by_year[prev]) / by_year[prev], 1)
+        out.append({"name": name,
+                    "revenue": {str(y): by_year[y] for y in years},
+                    "growth_pct": growth})
+    out.sort(key=lambda d: -d["revenue"][max(d["revenue"])])
+    return jsonify(out)
+
+
 if __name__ == "__main__":
     app.run(debug=True)
