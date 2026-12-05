@@ -122,5 +122,49 @@ def api_category_by_branch():
     return jsonify(out)
 
 
+@app.route("/api/top_products")
+def api_top_products():
+    """Best products. ?metric=revenue|profit|quantity  ?limit=10  (+ year / region filters)."""
+    metric = request.args.get("metric", "revenue")
+    if metric not in ("revenue", "profit", "quantity"):
+        metric = "revenue"
+    limit = request.args.get("limit", "10")
+    limit = int(limit) if limit.isdigit() and 1 <= int(limit) <= 50 else 10
+    where, params = year_clause()
+    rows = query("SELECT product, category, SUM(" + metric + ") AS value FROM v_sales_detail" +
+                 where + " GROUP BY product_id ORDER BY value DESC LIMIT ?", params + (limit,))
+    return jsonify(rows)
+
+
+@app.route("/api/employees_vs_profit")
+def api_employees_vs_profit():
+    """One point per branch: number of employees vs revenue and profit (for the scatter plot)."""
+    where, params = year_clause()
+    rows = query(
+        "SELECT d.branch, d.region, e.num_employees, SUM(d.revenue) AS revenue, SUM(d.profit) AS profit "
+        "FROM v_sales_detail d "
+        "JOIN (SELECT branch_id, COUNT(*) AS num_employees FROM employees GROUP BY branch_id) e "
+        "ON e.branch_id = d.branch_id" + where + " GROUP BY d.branch_id", params)
+    return jsonify(rows)
+
+
+@app.route("/api/targets_vs_actual")
+def api_targets_vs_actual():
+    """Actual revenue vs yearly target per branch, with achievement percentage."""
+    year = request.args.get("year", "all")
+    sub, sub_params = "", ()
+    if year.isdigit():                                   # targets are stored per year
+        sub, sub_params = " AND t.year = ?", (int(year),)
+    where, params = year_clause()
+    rows = query(
+        "SELECT d.branch, d.region, SUM(d.revenue) AS actual, "
+        "(SELECT SUM(t.target_revenue) FROM targets t WHERE t.branch_id = d.branch_id" + sub + ") AS target "
+        "FROM v_sales_detail d" + where + " GROUP BY d.branch_id ORDER BY actual DESC",
+        sub_params + params)
+    for r in rows:
+        r["achievement_pct"] = round(100.0 * r["actual"] / r["target"], 1) if r["target"] else None
+    return jsonify(rows)
+
+
 if __name__ == "__main__":
     app.run(debug=True)
