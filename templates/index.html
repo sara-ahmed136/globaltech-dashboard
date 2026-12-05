@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GlobalTech Electronics - Sales Dashboard</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#EEF2F5; --panel:#FFFFFF; --ink:#1B2A35; --muted:#5E7080; --line:#D5DDE4; --accent:#0F766E; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:"IBM Plex Sans", Arial, sans-serif; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:16px 28px;
+           background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:20px; font-weight:600; }
+  header label { color:var(--muted); font-size:14px; margin-right:8px; }
+  select { font:inherit; padding:6px 10px; border:1px solid var(--line); border-radius:4px; background:#fff; }
+  main { padding:24px 28px; max-width:1200px; margin:0 auto; }
+  .kpis { display:grid; grid-template-columns:repeat(4, 1fr); gap:16px; margin-bottom:20px; }
+  .kpi { background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:14px 16px; }
+  .kpi span { display:block; color:var(--muted); font-size:13px; }
+  .kpi strong { font-size:26px; font-weight:600; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:16px; }
+  .panel h2 { margin:0 0 8px; font-size:16px; font-weight:600; }
+  #chart1 { width:100%; height:420px; }
+  @media (max-width:700px) { .kpis { grid-template-columns:1fr 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>GlobalTech Electronics - Sales Dashboard</h1>
+  <div><label for="yearSelect">Year</label><select id="yearSelect"></select></div>
+</header>
+
+<main>
+  <section class="kpis">
+    <div class="kpi"><span>Total revenue</span><strong id="kpiRevenue">-</strong></div>
+    <div class="kpi"><span>Total profit</span><strong id="kpiProfit">-</strong></div>
+    <div class="kpi"><span>Units sold</span><strong id="kpiUnits">-</strong></div>
+    <div class="kpi"><span>Profit margin</span><strong id="kpiMargin">-</strong></div>
+  </section>
+
+  <section class="panel">
+    <h2>Revenue by branch</h2>
+    <div id="chart1"></div>
+  </section>
+</main>
+
+<!-- amCharts 5 (all visualisation uses amCharts only) -->
+<script src="https://cdn.amcharts.com/lib/5/index.js"></script>
+<script src="https://cdn.amcharts.com/lib/5/xy.js"></script>
+<script src="https://cdn.amcharts.com/lib/5/themes/Animated.js"></script>
+<script>
+// ---------- Chart 1: revenue by branch (column chart) ----------
+var root = am5.Root.new("chart1");
+root.setThemes([am5themes_Animated.new(root)]);
+root.numberFormatter.set("numberFormat", "#.#a");   // 12700000 -> 12.7M
+
+var chart = root.container.children.push(am5xy.XYChart.new(root, {
+  panX: false, panY: false, wheelX: "none", wheelY: "none"
+}));
+
+var xAxis = chart.xAxes.push(am5xy.CategoryAxis.new(root, {
+  categoryField: "branch",
+  renderer: am5xy.AxisRendererX.new(root, { minGridDistance: 20 })
+}));
+var yAxis = chart.yAxes.push(am5xy.ValueAxis.new(root, {
+  renderer: am5xy.AxisRendererY.new(root, {})
+}));
+
+// Axis titles
+xAxis.children.push(am5.Label.new(root, { text: "Branch", x: am5.p50, centerX: am5.p50 }));
+yAxis.children.unshift(am5.Label.new(root, { text: "Revenue (USD)", rotation: -90, y: am5.p50, centerX: am5.p50 }));
+
+var series = chart.series.push(am5xy.ColumnSeries.new(root, {
+  name: "Revenue", xAxis: xAxis, yAxis: yAxis,
+  valueYField: "revenue", categoryXField: "branch",
+  tooltip: am5.Tooltip.new(root, { labelText: "{categoryX}: ${valueY}" })
+}));
+series.columns.template.setAll({ fill: am5.color(0x0F766E), strokeOpacity: 0, cornerRadiusTL: 3, cornerRadiusTR: 3 });
+
+// ---------- Data loading ----------
+function money(n) { return "$" + Math.round(n).toLocaleString(); }
+
+function loadDashboard(year) {
+  fetch("/api/kpis?year=" + year).then(function (r) { return r.json(); }).then(function (k) {
+    document.getElementById("kpiRevenue").textContent = money(k.revenue);
+    document.getElementById("kpiProfit").textContent = money(k.profit);
+    document.getElementById("kpiUnits").textContent = Math.round(k.units).toLocaleString();
+    document.getElementById("kpiMargin").textContent = k.margin_pct + "%";
+  });
+  fetch("/api/branch_summary?year=" + year).then(function (r) { return r.json(); }).then(function (rows) {
+    xAxis.data.setAll(rows);
+    series.data.setAll(rows);
+  });
+}
+
+// Year dropdown: "All years" + years from the database
+var select = document.getElementById("yearSelect");
+fetch("/api/years").then(function (r) { return r.json(); }).then(function (years) {
+  select.add(new Option("All years", "all"));
+  years.forEach(function (y) { select.add(new Option(y, y)); });
+  loadDashboard("all");
+});
+select.addEventListener("change", function () { loadDashboard(select.value); });
+</script>
+</body>
+</html>
